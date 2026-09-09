@@ -467,6 +467,46 @@ export class MediaRequest {
         throw new QuotaRestrictedError('Series Quota exceeded.');
       }
 
+      // only a request that passed validation may give an existing title its TVDB ID
+      if (media.id) {
+        const resolvedTvdbId =
+          media.tvdbId ?? requestBody.tvdbId ?? tmdbMedia.external_ids.tvdb_id;
+
+        if (resolvedTvdbId && resolvedTvdbId !== media.tvdbId) {
+          const conflict = await mediaRepository.findOne({
+            where: { tvdbId: resolvedTvdbId },
+          });
+
+          // written alone so a unique violation can't roll back the status changes above
+          if (!conflict) {
+            try {
+              await mediaRepository.update(media.id, {
+                tvdbId: resolvedTvdbId,
+              });
+              media.tvdbId = resolvedTvdbId;
+            } catch (e) {
+              logger.warn('Failed to persist TVDB ID for existing media', {
+                label: 'Media Request',
+                mediaId: media.id,
+                tvdbId: resolvedTvdbId,
+                errorMessage: e instanceof Error ? e.message : String(e),
+              });
+            }
+          } else {
+            logger.info(
+              'Skipped TVDB ID backfill, already owned by another media row',
+              {
+                label: 'Media Request',
+                mediaId: media.id,
+                tvdbId: resolvedTvdbId,
+              }
+            );
+          }
+        }
+      }
+
+      // save writes a loaded NULL back over a TVDB ID that dispatch stored after the load
+      media.tvdbId ??= undefined;
       await mediaRepository.save(media);
 
       const request = new MediaRequest({
