@@ -1551,6 +1551,10 @@ describe('POST /request/:requestId/approve, season missing from Sonarr', () => {
 
     configureSonarr([{}]);
     t.after(() => configureSonarr([]));
+    t.mock.method(Tvdb, 'getInstance', async () => ({
+      resolveTvdbId: async () => null,
+    }));
+    t.mock.method(SonarrAPI.prototype, 'getSeriesByTmdbId', async () => null);
 
     const admin = await loginAs('admin@seerr.dev', 'test1234');
     const res = await admin.post(`/request/${mediaRequest.id}/approve`);
@@ -3032,5 +3036,64 @@ describe('DELETE /request/:requestId, orphaned season status reset', () => {
     const updated = await mediaRepo.findOneOrFail({ where: { id: media.id } });
     assert.strictEqual(updated.seasons[0].status, MediaStatus.UNKNOWN);
     assert.strictEqual(updated.seasons[0].status4k, MediaStatus.PROCESSING);
+  });
+});
+
+describe('POST /request (tv), TVDB ID backfill', () => {
+  async function seedUntrackedShow(tmdbId: number, tvdbId?: number) {
+    return getRepository(Media).save(
+      new Media({
+        mediaType: MediaType.TV,
+        tmdbId,
+        tvdbId,
+        status: MediaStatus.UNKNOWN,
+        status4k: MediaStatus.UNKNOWN,
+      })
+    );
+  }
+
+  it('stores a manually supplied TVDB ID on already-tracked media', async () => {
+    getSettings().radarr = [];
+    getSettings().sonarr = [];
+
+    const media = await seedUntrackedShow(88010);
+
+    const agent = await loginAs('friend@seerr.dev', 'test1234');
+    const res = await agent.post('/request').send({
+      mediaType: MediaType.TV,
+      mediaId: 88010,
+      seasons: [1],
+      tvdbId: 184871,
+    });
+
+    assert.strictEqual(res.status, 201);
+
+    const updated = await getRepository(Media).findOneOrFail({
+      where: { id: media.id },
+    });
+    assert.strictEqual(updated.tvdbId, 184871);
+  });
+
+  it('skips the backfill when another media row already owns the TVDB ID', async () => {
+    getSettings().radarr = [];
+    getSettings().sonarr = [];
+
+    await seedUntrackedShow(88011, 184871);
+    const media = await seedUntrackedShow(88012);
+
+    const agent = await loginAs('friend@seerr.dev', 'test1234');
+    const res = await agent.post('/request').send({
+      mediaType: MediaType.TV,
+      mediaId: 88012,
+      seasons: [1],
+      tvdbId: 184871,
+    });
+
+    assert.strictEqual(res.status, 201);
+
+    const updated = await getRepository(Media).findOneOrFail({
+      where: { id: media.id },
+    });
+    assert.strictEqual(updated.tvdbId, null);
   });
 });
