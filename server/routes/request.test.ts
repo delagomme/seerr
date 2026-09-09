@@ -1458,6 +1458,10 @@ describe('POST /request/:requestId/approve, season missing from Sonarr', () => {
 
     configureSonarr([{}]);
     t.after(() => configureSonarr([]));
+    getTvShowImpl = async ({ tvId }) => ({
+      ...fakeTmdbShow(tvId),
+      external_ids: { tvdb_id: 454109 },
+    });
     t.mock.method(SonarrAPI.prototype, 'getSeriesByTvdbId', async () => ({
       title: 'Test Show',
       seasons: [{ seasonNumber: 1, monitored: true }],
@@ -1505,6 +1509,10 @@ describe('POST /request/:requestId/approve, season missing from Sonarr', () => {
 
     configureSonarr([{}]);
     t.after(() => configureSonarr([]));
+    getTvShowImpl = async ({ tvId }) => ({
+      ...fakeTmdbShow(tvId),
+      external_ids: { tvdb_id: 454109 },
+    });
     const sentSeasons: number[][] = [];
     t.mock.method(
       SonarrAPI.prototype,
