@@ -954,6 +954,8 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
         }
 
         const tvdbId = resolvedTvdbId;
+        // mappings translate into this series' numbering, which TheTVDB's own seasons of it already use
+        const applyMappings = listedTvdbId !== tvdbId;
 
         // seriesType only controls how Sonarr parses/numbers episodes
         // it is sent in the addSeries payload and must not gate anime routing
@@ -1082,11 +1084,13 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
           title: series.name,
           tvdbid: tvdbId,
           seasons: entity.seasons.map((season) =>
-            externalSeasonNumber(
-              media.seasons.find(
-                (s) => s.seasonNumber === season.seasonNumber
-              ) ?? season
-            )
+            applyMappings
+              ? externalSeasonNumber(
+                  media.seasons.find(
+                    (s) => s.seasonNumber === season.seasonNumber
+                  ) ?? season
+                )
+              : season.seasonNumber
           ),
           seasonFolder: sonarrSettings.enableSeasonFolders,
           seriesType,
