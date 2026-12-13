@@ -1154,11 +1154,15 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
     const requestRepository = manager.getRepository(MediaRequest);
 
     if (
-      entity.status === MediaRequestStatus.APPROVED &&
+      // only approved requests are sent, so a failed one is past approval too
+      (entity.status === MediaRequestStatus.APPROVED ||
+        entity.status === MediaRequestStatus.FAILED) &&
       // Do not update the status if the item is already partially available or available
       media[statusKey] !== MediaStatus.AVAILABLE &&
       media[statusKey] !== MediaStatus.PARTIALLY_AVAILABLE &&
-      media[statusKey] !== MediaStatus.PROCESSING
+      media[statusKey] !== MediaStatus.PROCESSING &&
+      // blocklisting keeps the requests, and a title stays blocked whatever they do
+      media[statusKey] !== MediaStatus.BLOCKLISTED
     ) {
       media[statusKey] = MediaStatus.PROCESSING;
       await mediaRepository.save(media);
@@ -1252,7 +1256,8 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
     // Approve child seasons if parent is approved
     if (
       media.mediaType === MediaType.TV &&
-      entity.status === MediaRequestStatus.APPROVED
+      (entity.status === MediaRequestStatus.APPROVED ||
+        entity.status === MediaRequestStatus.FAILED)
     ) {
       for (const season of entity.seasons) {
         season.status = MediaRequestStatus.APPROVED;

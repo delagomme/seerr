@@ -783,6 +783,28 @@ class BaseScanner<T> {
     }
   }
 
+  // resetting the title would offer a request that the failed one blocks as a duplicate
+  protected hasFailedRequest(media: Media, is4k: boolean): boolean {
+    return (media.requests ?? []).some(
+      (request) =>
+        request.is4k === is4k && request.status === MediaRequestStatus.FAILED
+    );
+  }
+
+  protected failedRequestSeasons(media: Media, is4k: boolean): Set<number> {
+    return new Set(
+      (media.requests ?? [])
+        .filter(
+          (request) =>
+            request.is4k === is4k &&
+            request.status === MediaRequestStatus.FAILED
+        )
+        .flatMap((request) =>
+          request.seasons.map((season) => season.seasonNumber)
+        )
+    );
+  }
+
   private async declineRequest(
     media: Media,
     request: MediaRequest,
@@ -851,8 +873,10 @@ class BaseScanner<T> {
         media.mediaType === MediaType.MOVIE &&
         media[statusField] === MediaStatus.PROCESSING
       ) {
-        media[statusField] = MediaStatus.UNKNOWN;
-        await mediaRepository.save(media);
+        if (!this.hasFailedRequest(media, is4k)) {
+          media[statusField] = MediaStatus.UNKNOWN;
+          await mediaRepository.save(media);
+        }
       } else if (media[statusField] !== MediaStatus.UNKNOWN) {
         // Something finished or deleted it mid-run; it is no longer ours to reset.
         continue;
