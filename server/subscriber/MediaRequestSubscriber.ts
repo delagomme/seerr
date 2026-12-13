@@ -1180,7 +1180,9 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
     const requestRepository = manager.getRepository(MediaRequest);
 
     if (
-      entity.status === MediaRequestStatus.APPROVED &&
+      // only approved requests are sent, so a failed one is past approval too
+      (entity.status === MediaRequestStatus.APPROVED ||
+        entity.status === MediaRequestStatus.FAILED) &&
       // Do not update the status if the item is already partially available or available
       media[statusKey] !== MediaStatus.AVAILABLE &&
       media[statusKey] !== MediaStatus.PARTIALLY_AVAILABLE &&
@@ -1278,7 +1280,8 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
     // Approve child seasons if parent is approved
     if (
       media.mediaType === MediaType.TV &&
-      entity.status === MediaRequestStatus.APPROVED
+      (entity.status === MediaRequestStatus.APPROVED ||
+        entity.status === MediaRequestStatus.FAILED)
     ) {
       for (const season of entity.seasons) {
         season.status = MediaRequestStatus.APPROVED;
