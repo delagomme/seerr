@@ -324,4 +324,42 @@ describe('MediaRequest.request', () => {
       1
     );
   });
+
+  it('requests TheTVDB seasons for all seasons when TheTVDB is the metadata provider', async (t) => {
+    const settings = getSettings();
+    const previousProvider = settings.metadataSettings.tv;
+    settings.metadataSettings.tv = MetadataProviderType.TVDB;
+    t.mock.method(
+      Tvdb,
+      'getInstance',
+      async () =>
+        ({
+          getTvShow: async () => ({
+            seasons: [{ season_number: 8, episode_count: 10 }],
+          }),
+        }) as unknown as Tvdb
+    );
+
+    try {
+      const requester = await seedRequester(5);
+
+      await MediaRequest.request(
+        {
+          mediaId: 77777,
+          mediaType: MediaType.TV,
+          seasons: 'all',
+          is4k: false,
+        },
+        requester
+      );
+
+      const seasons = await getRepository(SeasonRequest).find();
+      assert.deepStrictEqual(
+        seasons.map((season) => season.seasonNumber),
+        [8]
+      );
+    } finally {
+      settings.metadataSettings.tv = previousProvider;
+    }
+  });
 });
