@@ -9,6 +9,7 @@ import {
   NoSeasonsAvailableError,
   QuotaRestrictedError,
   RequestPermissionError,
+  SeasonLimitError,
 } from '@server/entity/MediaRequest';
 import { User } from '@server/entity/User';
 import logger from '@server/logger';
@@ -173,6 +174,7 @@ class WatchlistSync {
           case DuplicateMediaRequestError:
           case QuotaRestrictedError:
           case NoSeasonsAvailableError:
+          case SeasonLimitError:
             logger.debug('Failed to create media request from watchlist', {
               label: 'Watchlist Sync',
               userId: user.id,

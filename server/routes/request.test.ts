@@ -814,6 +814,67 @@ describe('PUT /request/:requestId (quota)', () => {
   });
 });
 
+describe('PUT /request/:requestId (one season limit)', () => {
+  const limited = Permission.REQUEST | Permission.LIMIT_ONE_SEASON;
+
+  it('rejects an edit that leaves a limited request with two seasons', async () => {
+    const requestRepo = getRepository(MediaRequest);
+    const owner = await seedUser('demo@seerr.dev', { permissions: limited });
+    const mediaRequest = await seedTvRequest(owner, [1]);
+
+    const agent = await loginAs('demo@seerr.dev', 'test1234');
+    const res = await agent.put(`/request/${mediaRequest.id}`).send({
+      mediaType: MediaType.TV,
+      seasons: [1, 2],
+    });
+
+    assert.strictEqual(res.status, 403);
+
+    const saved = await requestRepo.findOneOrFail({
+      where: { id: mediaRequest.id },
+    });
+    assert.deepStrictEqual(
+      saved.seasons.map((s) => s.seasonNumber),
+      [1]
+    );
+  });
+
+  it('allows a limited user to swap their season', async () => {
+    const requestRepo = getRepository(MediaRequest);
+    const owner = await seedUser('demo@seerr.dev', { permissions: limited });
+    const mediaRequest = await seedTvRequest(owner, [1]);
+
+    const agent = await loginAs('demo@seerr.dev', 'test1234');
+    const res = await agent.put(`/request/${mediaRequest.id}`).send({
+      mediaType: MediaType.TV,
+      seasons: [2],
+    });
+
+    assert.strictEqual(res.status, 200);
+
+    const saved = await requestRepo.findOneOrFail({
+      where: { id: mediaRequest.id },
+    });
+    assert.deepStrictEqual(
+      saved.seasons.map((s) => s.seasonNumber),
+      [2]
+    );
+  });
+
+  it('applies the limit of the owner when an admin edits the request', async () => {
+    const owner = await seedUser('demo@seerr.dev', { permissions: limited });
+    const mediaRequest = await seedTvRequest(owner, [1]);
+
+    const agent = await loginAs('admin@seerr.dev', 'test1234');
+    const res = await agent.put(`/request/${mediaRequest.id}`).send({
+      mediaType: MediaType.TV,
+      seasons: [1, 2],
+    });
+
+    assert.strictEqual(res.status, 403);
+  });
+});
+
 const movieOptions = {
   serverId: 2,
   profileId: 9,

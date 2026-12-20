@@ -14,6 +14,7 @@ import {
   NoSeasonsAvailableError,
   QuotaRestrictedError,
   RequestPermissionError,
+  SeasonLimitError,
 } from '@server/entity/MediaRequest';
 import SeasonRequest from '@server/entity/SeasonRequest';
 import { User } from '@server/entity/User';
@@ -331,6 +332,7 @@ requestRoutes.post<never, MediaRequest, MediaRequestBody>(
       switch (error.constructor) {
         case RequestPermissionError:
         case QuotaRestrictedError:
+        case SeasonLimitError:
           return next({ status: 403, message: error.message });
         case DuplicateMediaRequestError:
           return next({ status: 409, message: error.message });
@@ -644,6 +646,22 @@ requestRoutes.put<{ requestId: string }>(
                   return next({
                     status: 202,
                     message: 'No seasons available to request',
+                  });
+                }
+
+                // A limited owner's request may hold at most one season once
+                // the edit is applied, whoever performs the edit
+                if (
+                  requestUser.hasPermission(Permission.LIMIT_ONE_SEASON) &&
+                  !requestUser.hasPermission(
+                    [Permission.MANAGE_REQUESTS, Permission.ADMIN],
+                    { type: 'or' }
+                  ) &&
+                  resultingSeasonCount > 1
+                ) {
+                  return next({
+                    status: 403,
+                    message: 'You can only request one season at a time.',
                   });
                 }
 

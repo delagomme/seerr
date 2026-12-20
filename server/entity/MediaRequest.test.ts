@@ -9,6 +9,7 @@ import {
   DuplicateMediaRequestError,
   MediaRequest,
   QuotaRestrictedError,
+  SeasonLimitError,
 } from '@server/entity/MediaRequest';
 import SeasonRequest from '@server/entity/SeasonRequest';
 import { User } from '@server/entity/User';
@@ -201,5 +202,57 @@ describe('MediaRequest.request', () => {
       }),
       1
     );
+  });
+});
+
+function requestSeasons(seasons: number[], requester: User) {
+  return MediaRequest.request(
+    { mediaId: 66666, mediaType: MediaType.TV, seasons, is4k: false },
+    requester
+  );
+}
+
+describe('MediaRequest.request (one season limit)', () => {
+  it('rejects a limited user requesting two seasons', async () => {
+    const requester = await createRequester(
+      'limited@seerr.dev',
+      Permission.REQUEST | Permission.LIMIT_ONE_SEASON
+    );
+
+    await assert.rejects(requestSeasons([1, 2], requester), SeasonLimitError);
+    assert.strictEqual(await getRepository(MediaRequest).count(), 0);
+  });
+
+  it('allows a limited user to request one season', async () => {
+    const requester = await createRequester(
+      'limited@seerr.dev',
+      Permission.REQUEST | Permission.LIMIT_ONE_SEASON
+    );
+
+    await requestSeasons([2], requester);
+    assert.strictEqual(await getRepository(SeasonRequest).count(), 1);
+  });
+
+  it('reports the season limit before the quota', async () => {
+    const requester = await createRequester(
+      'limited@seerr.dev',
+      Permission.REQUEST | Permission.LIMIT_ONE_SEASON
+    );
+    requester.tvQuotaLimit = 1;
+    await getRepository(User).save(requester);
+
+    await assert.rejects(requestSeasons([1, 2], requester), SeasonLimitError);
+  });
+
+  it('does not limit a user who manages requests', async () => {
+    const requester = await createRequester(
+      'manager@seerr.dev',
+      Permission.REQUEST |
+        Permission.LIMIT_ONE_SEASON |
+        Permission.MANAGE_REQUESTS
+    );
+
+    await requestSeasons([1, 2], requester);
+    assert.strictEqual(await getRepository(SeasonRequest).count(), 2);
   });
 });
