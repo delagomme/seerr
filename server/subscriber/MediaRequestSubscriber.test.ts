@@ -38,11 +38,17 @@ const repositorySave = Repository.prototype.save as unknown as RepositoryMethod;
 const repositoryUpdate = Repository.prototype
   .update as unknown as RepositoryMethod;
 
-let tvShow: TmdbTvDetails;
+let tvShow: TmdbTvDetails | Error;
 
 Object.defineProperty(TheMovieDb.prototype, 'getTvShow', {
   get() {
-    return async () => tvShow;
+    return async () => {
+      if (tvShow instanceof Error) {
+        throw tvShow;
+      }
+
+      return tvShow;
+    };
   },
   set() {},
   configurable: true,
@@ -1061,6 +1067,23 @@ describe('MediaRequestSubscriber sendToSonarr, dispatch failure', () => {
     assert.strictEqual(
       stored.failureReason,
       MediaRequestFailureReason.SERVICE_UNREACHABLE
+    );
+  });
+
+  it('records a dispatch failure when TMDB is unreachable', async () => {
+    tvShow = new Error('[TMDB] Failed to fetch TV show details', {
+      cause: new AxiosError('connect ECONNREFUSED', 'ECONNREFUSED'),
+    });
+    stubProviders({});
+
+    const { entity } = await seedApprovedRequest(90061, [1]);
+    await run(entity);
+
+    const stored = await storedRequest(entity.id);
+    assert.strictEqual(stored.status, MediaRequestStatus.FAILED);
+    assert.strictEqual(
+      stored.failureReason,
+      MediaRequestFailureReason.DISPATCH_FAILED
     );
   });
 
