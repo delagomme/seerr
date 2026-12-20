@@ -396,6 +396,17 @@ class SonarrScanner
     );
   }
 
+  private async reloadRequests(media: Media): Promise<void> {
+    const current = await getRepository(Media).findOne({
+      where: { id: media.id },
+      relations: { requests: { seasons: true } },
+    });
+
+    if (current) {
+      media.requests = current.requests;
+    }
+  }
+
   private async cleanupOrphanedShows(): Promise<void> {
     const mediaRepository = getRepository(Media);
 
@@ -407,6 +418,8 @@ class SonarrScanner
 
       for (const media of processingShows) {
         if (await this.isOrphaned(media, false)) {
+          await this.reloadRequests(media);
+
           const keepTitle = this.hasFailedRequest(media, false);
           const failedSeasons = this.failedRequestSeasons(media, false);
 
@@ -447,6 +460,8 @@ class SonarrScanner
 
       for (const media of processing4kShows) {
         if (await this.isOrphaned(media, true)) {
+          await this.reloadRequests(media);
+
           const keepTitle = this.hasFailedRequest(media, true);
           const failedSeasons = this.failedRequestSeasons(media, true);
 
