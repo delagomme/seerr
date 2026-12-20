@@ -1,0 +1,98 @@
+---
+# Builds the Seerr image carrying the one-season request limit. Lives only on
+# the season-limit branch of the fork, so its name avoids upstream workflows.
+name: Season-limit image
+
+on:
+  push:
+    branches:
+      - season-limit
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: season-limit-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & push (linux/amd64)
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Check the LIMIT_ONE_SEASON permission bit
+        run: sh bin/check-season-limit-bit.sh
+
+      - name: Compute tags
+        id: meta
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          # The fork does not receive new upstream tags: read them from upstream.
+          git fetch --quiet --tags https://github.com/seerr-team/seerr.git 'refs/tags/v*:refs/tags/v*'
+          upstream_tag=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*')
+          sha7=$(git rev-parse --short=7 HEAD)
+          owner=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
+          {
+            echo "UPSTREAM_TAG=${upstream_tag}"
+            echo "SHA7=${sha7}"
+            echo "COMMIT_TAG=${sha7}-season-limit"
+            echo "TIMESTAMP=$(git log -1 --pretty=%ct)"
+            echo "IMAGE=ghcr.io/${owner}/seerr"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.3.0
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push
+        id: build
+        uses: docker/build-push-action@v7.3.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            COMMIT_TAG=${{ steps.meta.outputs.COMMIT_TAG }}
+            SOURCE_DATE_EPOCH=${{ steps.meta.outputs.TIMESTAMP }}
+          tags: |
+            ${{ steps.meta.outputs.IMAGE }}:${{ steps.meta.outputs.UPSTREAM_TAG }}-season-limit-${{ steps.meta.outputs.SHA7 }}
+            ${{ steps.meta.outputs.IMAGE }}:season-limit
+          cache-from: type=gha,scope=season-limit
+          cache-to: type=gha,mode=max,scope=season-limit
+          provenance: false
+
+      - name: Job summary
+        env:
+          IMAGE: ${{ steps.meta.outputs.IMAGE }}
+          VERSION_TAG: ${{ steps.meta.outputs.UPSTREAM_TAG }}-season-limit-${{ steps.meta.outputs.SHA7 }}
+          COMMIT_TAG: ${{ steps.meta.outputs.COMMIT_TAG }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "### Season-limit image"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE}:${VERSION_TAG}\` |"
+            echo "| Moving tag | \`${IMAGE}:season-limit\` |"
+            echo "| COMMIT_TAG | \`${COMMIT_TAG}\` |"
+            echo "| Digest | \`${DIGEST}\` |"
+            echo "| Pin | \`${IMAGE}@${DIGEST}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
