@@ -544,6 +544,25 @@ describe('MediaRequestSubscriber sendToSonarr, TVDB ID resolution', () => {
     assert.strictEqual(addSeries.callCount(), 1);
   });
 
+  it('sends and stores the TVDB ID picked at request time', async () => {
+    tvShow = fakeShow(90040, [{ season_number: 1, air_date: '2020-01-05' }]);
+    const addSeries = stubProviders({
+      resolveTvdbId: 184872,
+      officialSeasons: [{ seasonNumber: 1, firstAired: '2020-01-05' }],
+    });
+
+    const { entity, media } = await seedApprovedRequest(90040, [1]);
+    await getRepository(MediaRequest).update(entity.id, {
+      overrideTvdbId: 184871,
+    });
+    entity.overrideTvdbId = 184871;
+    await run(entity);
+
+    const options = addSeries.calls[0].arguments[0] as { tvdbid: number };
+    assert.strictEqual(options.tvdbid, 184871);
+    assert.strictEqual((await storedMedia(media.id)).tvdbId, 184871);
+  });
+
   it('skips the backfill when another media row already owns the ID', async () => {
     tvShow = fakeShow(90003, [{ season_number: 1, air_date: '2020-01-05' }]);
     const addSeries = stubProviders({
@@ -735,6 +754,35 @@ describe('MediaRequestSubscriber sendToSonarr, season guard', () => {
 
       assert.strictEqual(entity.status, MediaRequestStatus.APPROVED);
       assert.strictEqual(addSeries.callCount(), 1);
+    } finally {
+      settings.metadataSettings.tv = previousProvider;
+    }
+  });
+
+  it('checks a request made with TMDB numbering after TheTVDB becomes the provider', async () => {
+    const settings = getSettings();
+    const previousProvider = settings.metadataSettings.tv;
+    settings.metadataSettings.tv = MetadataProviderType.TVDB;
+
+    try {
+      tvShow = fakeShow(90041, [{ season_number: 8, air_date: '2024-09-24' }]);
+      const addSeries = stubProviders({
+        resolveTvdbId: 184871,
+        officialSeasons: [{ seasonNumber: 8, firstAired: '2017-08-01' }],
+      });
+
+      const { entity } = await seedApprovedRequest(90041, [8]);
+      await getRepository(MediaRequest).update(entity.id, {
+        tvdbNumbering: false,
+      });
+      entity.tvdbNumbering = false;
+      await run(entity);
+
+      assert.strictEqual(
+        (await storedRequest(entity.id)).status,
+        MediaRequestStatus.FAILED
+      );
+      assert.strictEqual(addSeries.callCount(), 0);
     } finally {
       settings.metadataSettings.tv = previousProvider;
     }

@@ -625,6 +625,7 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
 
   // season numbers can only be trusted when they came from the series being sent
   private async usesSeriesNumbering(
+    entity: MediaRequest,
     series: TmdbTvDetails,
     isAnime: boolean,
     tvdbId: number
@@ -633,10 +634,12 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
       return true;
     }
 
-    if (
-      getSettings().metadataSettings[isAnime ? 'anime' : 'tv'] !==
-      MetadataProviderType.TVDB
-    ) {
+    const tvdbNumbering =
+      entity.tvdbNumbering ??
+      getSettings().metadataSettings[isAnime ? 'anime' : 'tv'] ===
+        MetadataProviderType.TVDB;
+
+    if (!tvdbNumbering) {
       return false;
     }
 
@@ -663,7 +666,7 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
 
     if (
       regularSeasons.length === 0 ||
-      (await this.usesSeriesNumbering(series, isAnime, tvdbId))
+      (await this.usesSeriesNumbering(entity, series, isAnime, tvdbId))
     ) {
       return true;
     }
@@ -841,7 +844,9 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
         let foundTvdbId: number | undefined;
 
         if (!resolvedTvdbId) {
-          foundTvdbId = await this.resolveMissingTvdbId(media.tmdbId, sonarr);
+          foundTvdbId =
+            entity.overrideTvdbId ??
+            (await this.resolveMissingTvdbId(media.tmdbId, sonarr));
           resolvedTvdbId = foundTvdbId;
         }
 
