@@ -8,10 +8,7 @@ import SonarrAPI, {
   SonarrMissingSeasonsError,
 } from '@server/api/servarr/sonarr';
 import TheMovieDb from '@server/api/themoviedb';
-import type {
-  TmdbTvDetails,
-  TmdbTvSeasonResult,
-} from '@server/api/themoviedb/interfaces';
+import type { TmdbTvDetails } from '@server/api/themoviedb/interfaces';
 import Tvdb from '@server/api/tvdb';
 import type { TvdbOfficialSeason } from '@server/api/tvdb/interfaces';
 import {
@@ -607,49 +604,27 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
   }
 
   private seasonsMatch(
-    tmdbSeason: TmdbTvSeasonResult | undefined,
-    tvdbSeason: TvdbOfficialSeason | undefined
+    airDate: string | null | undefined,
+    firstAired: string | null | undefined
   ): boolean {
-    if (!tmdbSeason?.air_date || !tvdbSeason?.firstAired) {
+    if (!airDate || !firstAired) {
       return false;
     }
 
     // a broadcast after midnight can land a calendar day apart
     return (
-      Math.abs(
-        Date.parse(tmdbSeason.air_date) - Date.parse(tvdbSeason.firstAired)
-      ) <=
+      Math.abs(Date.parse(airDate) - Date.parse(firstAired)) <=
       24 * 60 * 60 * 1000
     );
   }
 
   // season numbers can only be trusted when they came from the series being sent
-  private async usesSeriesNumbering(
-    entity: MediaRequest,
+  private usesSeriesNumbering(
     series: TmdbTvDetails,
-    isAnime: boolean,
+    listedTvdbId: number | null,
     tvdbId: number
-  ): Promise<boolean> {
-    if (tvdbId === series.external_ids.tvdb_id) {
-      return true;
-    }
-
-    const tvdbNumbering =
-      entity.tvdbNumbering ??
-      getSettings().metadataSettings[isAnime ? 'anime' : 'tv'] ===
-        MetadataProviderType.TVDB;
-
-    if (!tvdbNumbering) {
-      return false;
-    }
-
-    try {
-      const tvdb = await Tvdb.getInstance();
-
-      return (await tvdb.resolveTvdbId(series.id)) === tvdbId;
-    } catch {
-      return false;
-    }
+  ): boolean {
+    return tvdbId === series.external_ids.tvdb_id || tvdbId === listedTvdbId;
   }
 
   private async checkSeasonNumbering(
@@ -657,7 +632,7 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
     manager: EntityManager,
     media: Media,
     series: TmdbTvDetails,
-    isAnime: boolean,
+    listedTvdbId: number | null,
     tvdbId: number
   ): Promise<boolean> {
     const regularSeasons = entity.seasons
@@ -666,14 +641,20 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
 
     if (
       regularSeasons.length === 0 ||
-      (await this.usesSeriesNumbering(entity, series, isAnime, tvdbId))
+      this.usesSeriesNumbering(series, listedTvdbId, tvdbId)
     ) {
       return true;
     }
 
     const tvdbSeasons = await this.getOfficialTvdbSeasons(tvdbId);
+    const listedSeasons = listedTvdbId
+      ? await this.getOfficialTvdbSeasons(listedTvdbId)
+      : series.seasons.map((season) => ({
+          seasonNumber: season.season_number,
+          firstAired: season.air_date,
+        }));
 
-    if (!tvdbSeasons) {
+    if (!tvdbSeasons || !listedSeasons) {
       const requestRepository = manager.getRepository(MediaRequest);
       entity.status = MediaRequestStatus.FAILED;
       await requestRepository.save(entity);
@@ -695,10 +676,10 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
     const unmatchedSeasons = regularSeasons.filter(
       (seasonNumber) =>
         !this.seasonsMatch(
-          series.seasons.find(
-            (season) => season.season_number === seasonNumber
-          ),
+          listedSeasons.find((season) => season.seasonNumber === seasonNumber)
+            ?.firstAired,
           tvdbSeasons.find((season) => season.seasonNumber === seasonNumber)
+            ?.firstAired
         )
     );
 
@@ -874,6 +855,17 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
         }
 
         const isAnime = isAnimeMedia(series);
+        const tvdbNumbering =
+          entity.tvdbNumbering ??
+          getSettings().metadataSettings[isAnime ? 'anime' : 'tv'] ===
+            MetadataProviderType.TVDB;
+        // TheTVDB lists seasons under TMDB's TVDB ID, else its own match, and serves TMDB's with neither
+        const listedTvdbId = tvdbNumbering
+          ? (series.external_ids.tvdb_id ??
+            (await Tvdb.getInstance()
+              .then((tvdb) => tvdb.resolveTvdbId(series.id))
+              .catch(() => null)))
+          : null;
 
         if (
           !(await this.checkSeasonNumbering(
@@ -881,7 +873,7 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
             manager,
             media,
             series,
-            isAnime,
+            listedTvdbId,
             resolvedTvdbId
           ))
         ) {
@@ -903,7 +895,7 @@ export class MediaRequestSubscriber implements EntitySubscriberInterface<MediaRe
                 manager,
                 media,
                 series,
-                isAnime,
+                listedTvdbId,
                 storedTvdbId
               ))
             ) {

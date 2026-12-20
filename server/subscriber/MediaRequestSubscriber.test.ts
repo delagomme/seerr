@@ -813,6 +813,27 @@ describe('MediaRequestSubscriber sendToSonarr, season guard', () => {
     }
   });
 
+  it('checks a TheTVDB-numbered request against the series TheTVDB listed it under', async () => {
+    const settings = getSettings();
+    const previousProvider = settings.metadataSettings.tv;
+    settings.metadataSettings.tv = MetadataProviderType.TVDB;
+
+    try {
+      tvShow = fakeShow(90060, [{ season_number: 2, air_date: '2021-01-05' }]);
+      const addSeries = stubProviders({
+        resolveTvdbId: 300002,
+        officialSeasons: [{ seasonNumber: 2, firstAired: '2022-04-01' }],
+      });
+
+      const { entity } = await seedApprovedRequest(90060, [2], 300001);
+      await run(entity);
+
+      assert.strictEqual(addSeries.callCount(), 1);
+    } finally {
+      settings.metadataSettings.tv = previousProvider;
+    }
+  });
+
   it('fails the whole request when only one of two seasons matches', async () => {
     tvShow = fakeShow(90012, [
       { season_number: 1, air_date: '2020-01-05' },
